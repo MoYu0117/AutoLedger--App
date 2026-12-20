@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "1.4.7",
-  "downloadUrl": "https://gitee.com/mouyu-gitee/zidongjizhanganzhuoapp/releases/download/v1.4.7/AutoLedger-v1.4.7.apk",
-  "note": "新增识别支付宝「交易提醒」类通知（花呗/余额/银行卡支出等）"
+  "versionCode": 16,
+  "versionName": "1.5.0",
+  "downloadUrl": "https://gitee.com/mouyu-gitee/zidongjizhanganzhuoapp/releases/download/v1.5.0/AutoLedger-v1.5.0.apk",
+  "note": "1. 全新界面：蓝紫渐变背景、通透卡片和悬浮底栏，切换时加入轻盈的回弹动画。\n2. 账单支持切换月支出、收入和结余，点柱状图可查看当天明细。\n3. 报表和日历同步月份，选中日期就能补记。日期与时间统一用滚轮选择，修复识图编辑时月末日期变成 28 日的问题。\n4. 新增自动入账提醒，显示最近一笔的金额和来源平台，可在「我的」中开启。\n5. 更新应用图标，修复桌面小组件加号被遮挡的问题。\n6. 在「我的 → 关于」可手动检查更新，或通过邮件反馈问题和建议。"
 }
