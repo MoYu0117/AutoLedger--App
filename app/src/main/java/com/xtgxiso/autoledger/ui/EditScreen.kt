@@ -21,11 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,10 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,11 +45,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xtgxiso.autoledger.data.Transaction
+import com.xtgxiso.autoledger.ui.theme.Accent
+import com.xtgxiso.autoledger.ui.theme.AccentSoft
 import com.xtgxiso.autoledger.ui.theme.ExpenseColor
 import com.xtgxiso.autoledger.ui.theme.IncomeColor
-import com.xtgxiso.autoledger.ui.theme.Mint
-import com.xtgxiso.autoledger.ui.theme.MintSoft
-import com.xtgxiso.autoledger.ui.theme.PageBg
 import com.xtgxiso.autoledger.ui.theme.TextMain
 import com.xtgxiso.autoledger.ui.theme.TextSub
 import com.xtgxiso.autoledger.util.Categories
@@ -63,8 +57,6 @@ import com.xtgxiso.autoledger.util.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 /**
  * 记一笔 / 编辑一条。
@@ -79,6 +71,7 @@ import java.time.ZoneOffset
 @Composable
 fun EditScreen(
     initial: Transaction?,
+    initialDate: LocalDate?,
     onDismiss: () -> Unit,
     onSave: (Transaction) -> Unit,
     onDelete: (Transaction) -> Unit,
@@ -102,7 +95,10 @@ fun EditScreen(
     var category by remember {
         mutableStateOf(initial?.category ?: Categories.expense.first())
     }
-    var timeMillis by remember { mutableStateOf(initial?.time ?: System.currentTimeMillis()) }
+    var timeMillis by remember {
+        val dateTime = initialDate?.atTime(LocalTime.now())?.atZone(Dates.zone())
+        mutableStateOf(initial?.time ?: dateTime?.toInstant()?.toEpochMilli() ?: System.currentTimeMillis())
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -167,7 +163,7 @@ fun EditScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(PageBg)
+            .lightField()
     ) {
         // ——— 顶部：返回 + 支出/收入切换 + 删除 ———
         Row(
@@ -178,7 +174,7 @@ fun EditScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = TextMain)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextMain)
             }
             Text(
                 if (editing) "编辑账单" else "记一笔",
@@ -217,14 +213,7 @@ fun EditScreen(
             }
             Spacer(Modifier.height(8.dp))
 
-            // 收支方向切换
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DirectionChip("支出", isExpense, ExpenseColor) { isExpense = true }
-                DirectionChip("收入", !isExpense, IncomeColor) { isExpense = false }
-            }
+            DirectionTabs(isExpense) { pressKey(if (it) "-" else "+") }
             Spacer(Modifier.height(12.dp))
         }
 
@@ -264,9 +253,8 @@ fun EditScreen(
 
         // ——— 商户/备注 + 日期 + 时间 ———
         Surface(
-            color = Color.White,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            modifier = Modifier.fillMaxWidth(),
+            color = Color.Transparent,
+            modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 // 商户/备注输入
@@ -313,14 +301,14 @@ fun EditScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Surface(
-                        color = MintSoft,
+                        color = AccentSoft,
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.clickable { showDatePicker = true },
+                        modifier = Modifier.liquidClick { showDatePicker = true },
                     ) {
                         Text(
-                            Dates.monthDay(timeMillis),
+                            Dates.toLocalDate(timeMillis).let { if (it.year == LocalDate.now().year) Dates.monthDay(timeMillis) else it.toString() },
                             style = MaterialTheme.typography.labelLarge,
-                            color = Mint,
+                            color = Accent,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
@@ -332,14 +320,14 @@ fun EditScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Surface(
-                        color = MintSoft,
+                        color = AccentSoft,
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.clickable { showTimePicker = true },
+                        modifier = Modifier.liquidClick { showTimePicker = true },
                     ) {
                         Text(
                             Dates.hm(timeMillis),
                             style = MaterialTheme.typography.labelLarge,
-                            color = Mint,
+                            color = Accent,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
@@ -349,11 +337,10 @@ fun EditScreen(
 
         // ——— 数字键盘 ———
         Surface(
-            color = MintSoft,
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding(),
+                .navigationBarsPadding().glass(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
         ) {
             Column(
                 Modifier.padding(8.dp),
@@ -392,79 +379,18 @@ fun EditScreen(
         }
     }
 
+    val current = Instant.ofEpochMilli(timeMillis).atZone(Dates.zone())
     if (showDatePicker) {
-        val dateState = rememberDatePickerState(
-            initialSelectedDateMillis = timeMillis,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-                    val date = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
-                    return !date.isAfter(LocalDate.now())
-                }
-                override fun isSelectableYear(year: Int): Boolean = true
-            },
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    dateState.selectedDateMillis?.let { picked ->
-                        timeMillis = mergeDate(timeMillis, picked)
-                    }
-                    showDatePicker = false
-                }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("取消") } },
-        ) {
-            DatePicker(state = dateState)
+        DatePanel(current.toLocalDate(), { showDatePicker = false }) {
+            timeMillis = it.atTime(current.toLocalTime()).atZone(Dates.zone()).toInstant().toEpochMilli()
+            showDatePicker = false
         }
     }
-
     if (showTimePicker) {
-        val current = remember(timeMillis) {
-            Instant.ofEpochMilli(timeMillis).atZone(ZoneId.systemDefault())
+        TimePanel(current.toLocalTime(), { showTimePicker = false }) {
+            timeMillis = current.toLocalDate().atTime(it).atZone(Dates.zone()).toInstant().toEpochMilli()
+            showTimePicker = false
         }
-        var hour by remember(current) { mutableIntStateOf(current.hour) }
-        var minute by remember(current) { mutableIntStateOf(current.minute) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title = { Text("选择时间") },
-            text = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WheelPicker(
-                        items = (0..23).toList(),
-                        selected = hour,
-                        onSelected = { hour = it },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        ":",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextMain,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                    WheelPicker(
-                        items = (0..59).toList(),
-                        selected = minute,
-                        onSelected = { minute = it },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val date = Instant.ofEpochMilli(timeMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-                    timeMillis = date.atTime(hour, minute)
-                        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    showTimePicker = false
-                }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("取消") } },
-        )
     }
 
     if (showDeleteConfirm && editing) {
@@ -481,13 +407,6 @@ fun EditScreen(
             dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") } },
         )
     }
-}
-
-/** DatePicker 回传的是 UTC 零点，这里只取日期、保留原来的时分 */
-private fun mergeDate(oldMillis: Long, pickedUtcMillis: Long): Long {
-    val date = Instant.ofEpochMilli(pickedUtcMillis).atZone(ZoneOffset.UTC).toLocalDate()
-    val oldTime = Instant.ofEpochMilli(oldMillis).atZone(ZoneId.systemDefault()).toLocalTime()
-    return date.atTime(oldTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }
 
 @Composable
@@ -508,34 +427,18 @@ private fun CategoryCell(
             modifier = Modifier
                 .size(50.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(if (selected) Mint.copy(alpha = 0.22f) else Color.White),
+                .background(if (selected) Accent else Color.White.copy(0.65f)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(Categories.emoji(category), fontSize = 22.sp)
+            Icon(categoryIcon(category), null, Modifier.size(25.dp), tint = if (selected) Color.White else TextSub)
         }
         Spacer(Modifier.height(5.dp))
         Text(
             category,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) Mint else TextMain,
+            color = if (selected) Accent else TextMain,
             textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun DirectionChip(label: String, selected: Boolean, color: Color, onClick: () -> Unit) {
-    Surface(
-        color = if (selected) color.copy(alpha = 0.15f) else MintSoft,
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) color else TextSub,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
 }
@@ -560,7 +463,7 @@ private fun Key(
     onClick: () -> Unit,
 ) {
     val bg = when {
-        primary -> if (enabled) Mint else Mint.copy(alpha = 0.35f)
+        primary -> if (enabled) Accent else Accent.copy(alpha = 0.35f)
         soft -> Color.White.copy(alpha = 0.38f)
         else -> Color.White.copy(alpha = 0.72f)
     }

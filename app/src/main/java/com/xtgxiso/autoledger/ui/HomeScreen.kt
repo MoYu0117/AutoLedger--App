@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,8 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -37,24 +39,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xtgxiso.autoledger.data.Transaction
-import com.xtgxiso.autoledger.ui.theme.ExpenseColor
-import com.xtgxiso.autoledger.ui.theme.IncomeColor
-import com.xtgxiso.autoledger.ui.theme.Mint
-import com.xtgxiso.autoledger.ui.theme.MintChip
-import com.xtgxiso.autoledger.ui.theme.MintSoft
-import com.xtgxiso.autoledger.ui.theme.PageBg
+import com.xtgxiso.autoledger.ui.theme.Accent
+import com.xtgxiso.autoledger.ui.theme.HairLine
 import com.xtgxiso.autoledger.ui.theme.TextMain
 import com.xtgxiso.autoledger.ui.theme.TextSub
 import com.xtgxiso.autoledger.util.Money
 import com.xtgxiso.autoledger.util.openNotificationListenerSettings
-import kotlin.math.abs
 
 /**
  * 主页：顶部大卡片（本月支出 / 收入 / 结余 三态可切），下面只放近三日账单。
@@ -85,48 +88,51 @@ fun HomeScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(PageBg)
     ) {
-        MintHeader(bottomPadding = 34) {
+        PageHeader(bottomPadding = 6) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "本月账单",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = TextMain,
                     modifier = Modifier.weight(1f),
                 )
                 PillButton(
                     text = "识图",
+                    icon = ScanIcon,
                     onClick = onOpenOcr,
-                    background = Color.White.copy(alpha = 0.5f),
+                    background = Color.White.copy(alpha = 0.72f),
                     contentColor = TextMain,
                 )
                 Spacer(Modifier.width(8.dp))
                 PillButton(
                     text = "设置",
+                    icon = Icons.Default.Settings,
                     onClick = onOpenSettings,
-                    background = Color.White.copy(alpha = 0.5f),
+                    background = Color.White.copy(alpha = 0.72f),
                     contentColor = TextMain,
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            HeroCard(
-                expense = expense,
-                income = income,
-                page = page,
-                onCyclePage = { page = (page + 1) % 3 },
-                hidden = hidden,
-                onToggleHidden = { hidden = !hidden },
-                onAdd = onAdd,
-            )
         }
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = listBottomPadding),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            item {
+                HeroCard(
+                    expense = expense,
+                    income = income,
+                    page = page,
+                    onCyclePage = { page = (page + 1) % 3 },
+                    hidden = hidden,
+                    onToggleHidden = { hidden = !hidden },
+                    onAdd = onAdd,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             if (!granted) {
                 item { PermissionBanner(onClick = { openNotificationListenerSettings(context) }) }
                 item { Spacer(Modifier.height(8.dp)) }
@@ -168,7 +174,7 @@ fun HomeScreen(
                 ) {
                     Text(
                         "近三日账单",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = TextMain,
                         modifier = Modifier.weight(1f),
@@ -191,7 +197,7 @@ fun HomeScreen(
                         )
                     }
                     item(key = "c$dayStart") {
-                        WhiteCard(padding = 0) {
+                        GlassCard(padding = 0) {
                             items.forEachIndexed { index, item ->
                                 BillRow(item = item, onClick = { onOpen(item) })
                                 if (index != items.lastIndex) {
@@ -200,7 +206,7 @@ fun HomeScreen(
                                             .fillMaxWidth()
                                             .padding(start = 64.dp)
                                             .height(1.dp)
-                                            .background(Color(0xFFF0F3F0))
+                                            .background(HairLine)
                                     )
                                 }
                             }
@@ -226,7 +232,6 @@ private fun HeroCard(
     val balance = income - expense
 
     // 三个口径「支出 / 收入 / 结余」轮流占据主位，其余两个固定排在下方两栏。
-    // 点箭头只是调换顺序，金额一律用黑色。
     val mainLabel: String
     val mainValue: Long
     val leftLabel: String
@@ -251,130 +256,82 @@ private fun HeroCard(
         }
     }
 
-    // 标签用语义色，金额数字统一黑色
-    val mainLabelColor = when (mainLabel) {
-        "本月支出" -> ExpenseColor
-        "本月收入" -> IncomeColor
-        else -> if (balance < 0) ExpenseColor else if (balance > 0) IncomeColor else TextSub
-    }
+    fun fmt(value: Long) = if (hidden) "••••" else Money.centsToYuan(value)
 
-    fun fmt(v: Long): String {
-        if (hidden) return "••••"
-        val a = Money.centsToYuan(abs(v))
-        return if (v < 0) "-$a" else a
-    }
-
-    Surface(
-        color = Color.White,
-        shape = RoundedCornerShape(24.dp),
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    mainLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = mainLabelColor,
-                )
-                Spacer(Modifier.width(8.dp))
-                // 切换按钮：点一下把三个口径轮流调换顺序
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(ExpenseColor.copy(alpha = 0.12f))
-                        .clickable(onClick = onCyclePage),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.Refresh,
-                        contentDescription = "切换支出/收入/结余",
-                        tint = ExpenseColor,
-                        modifier = Modifier.size(15.dp),
-                    )
+    Column(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp),
+            Brush.linearGradient(listOf(Color(0xF8FFFFFF), Color(0xBFEDF1FF), Color(0x82FDF4FF))))
+            .drawWithCache {
+                val center = androidx.compose.ui.geometry.Offset(size.width * 0.91f, size.height * 0.46f)
+                val r = size.minDimension * 0.278f
+                val glow = Brush.radialGradient(listOf(Color(0xCCFFF9FF), Color(0x959B9BFF),
+                    Color(0x00CEC9FF)), center, r * 1.42f)
+                val sheen = Brush.sweepGradient(listOf(Color.White, Color(0xBAA1B8FF),
+                    Color(0xCAFFFFFF), Color(0x99FFCFDA), Color.White), center)
+                onDrawBehind {
+                    drawCircle(glow, r * 1.42f, center)
+                    repeat(10) { i ->
+                        val radius = r * (0.48f + 0.047f * i)
+                        drawCircle(sheen, radius, center.copy(x = center.x - r * i * 0.023f),
+                            style = Stroke((0.7f + i * 0.1f).dp.toPx()))
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                PillButton(
-                    text = if (hidden) "显示" else "隐藏",
-                    onClick = onToggleHidden,
-                    background = MintSoft,
-                    contentColor = Mint,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    "¥",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextMain,
-                    modifier = Modifier.padding(bottom = 5.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = if (hidden) "••••" else {
-                        val v = Money.centsToYuan(abs(mainValue))
-                        if (mainValue < 0) "-$v" else v
-                    },
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMain,
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // 副栏：两个口径并排在同一行，标签和金额都同行显示（本月收入 512.25   月结余 -453.30）
+            }.padding(horizontal = 20.dp, vertical = 16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
+                Modifier.clip(CircleShape).liquidClick(onCyclePage).padding(vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    leftLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSub,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    fmt(leftValue),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextMain,
-                )
-                Spacer(Modifier.width(20.dp))
-                Text(
-                    rightLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSub,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    fmt(rightValue),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextMain,
-                )
+                Text(mainLabel, color = TextMain, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.width(7.dp))
+                Icon(Icons.Default.Refresh, "切换支出、收入和结余", Modifier.size(16.dp), Accent)
             }
+            Spacer(Modifier.weight(1f))
+            PillButton(
+                text = if (hidden) "显示" else "隐藏",
+                icon = if (hidden) HiddenIcon else EyeIcon,
+                onClick = onToggleHidden, background = Color.White.copy(0.70f), contentColor = TextMain,
+            )
+        }
 
-            Spacer(Modifier.height(16.dp))
-
-            Button(
-                onClick = onAdd,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(26.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MintChip,
-                    contentColor = TextMain,
-                ),
-            ) {
-                Text("记一笔", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("¥", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(6.dp))
+            AmountText(fmt(mainValue), 40.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(leftLabel, color = TextSub, style = MaterialTheme.typography.bodySmall)
+                AmountText(fmt(leftValue), 19.sp)
+            }
+            Box(Modifier.width(1.dp).height(32.dp).background(Color(0x25615FB2)))
+            Column(Modifier.weight(1f).padding(start = 20.dp)) {
+                Text(rightLabel, color = TextSub, style = MaterialTheme.typography.bodySmall)
+                AmountText(fmt(rightValue), 19.sp)
             }
         }
+        Spacer(Modifier.height(18.dp))
+        Button(
+            onClick = onAdd, modifier = Modifier.fillMaxWidth().height(46.dp).glass(CircleShape,
+                Brush.linearGradient(listOf(Color(0xFF4648BA), Color(0xFF7154D9), Color(0xFF8B5ACB)))),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
+        ) {
+            Icon(Icons.Default.Add, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("记一笔", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+fun AmountText(value: String, preferred: TextUnit, color: Color = TextMain) {
+    val measure = rememberTextMeasurer()
+    BoxWithConstraints {
+        val style = TextStyle(fontSize = preferred, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+        val width = measure.measure(value, style, softWrap = false).size.width
+        val scale = (constraints.maxWidth.toFloat() / width).coerceAtMost(1f)
+        Text(value, color = color, style = style, fontSize = preferred * scale, maxLines = 1)
     }
 }

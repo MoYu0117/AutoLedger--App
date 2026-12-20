@@ -1,6 +1,5 @@
 package com.xtgxiso.autoledger.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,12 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -43,26 +40,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xtgxiso.autoledger.data.Transaction
-import com.xtgxiso.autoledger.ui.theme.ExpenseColor
-import com.xtgxiso.autoledger.ui.theme.IncomeColor
-import com.xtgxiso.autoledger.ui.theme.Mint
-import com.xtgxiso.autoledger.ui.theme.MintSoft
-import com.xtgxiso.autoledger.ui.theme.PageBg
+import com.xtgxiso.autoledger.ui.theme.Accent
+import com.xtgxiso.autoledger.ui.theme.AccentSoft
+import com.xtgxiso.autoledger.ui.theme.HairLine
 import com.xtgxiso.autoledger.ui.theme.TextMain
 import com.xtgxiso.autoledger.ui.theme.TextSub
 import com.xtgxiso.autoledger.util.Categories
 import com.xtgxiso.autoledger.util.Dates
-import com.xtgxiso.autoledger.util.Money
 import java.time.YearMonth
 import kotlinx.coroutines.launch
 
@@ -81,6 +71,7 @@ fun BillsScreen(
         YearMonth.now().minusMonths(pagerState.currentPage.toLong())
     }
 
+    var metric by rememberSaveable { mutableStateOf(Metric.Expense) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filterOpen by rememberSaveable { mutableStateOf(false) }
@@ -90,9 +81,8 @@ fun BillsScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(PageBg)
     ) {
-        MintHeader(bottomPadding = 16) {
+        PageHeader(bottomPadding = 16) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "账单",
@@ -119,7 +109,7 @@ fun BillsScreen(
                     PillButton(
                         text = if (picked.isEmpty()) "筛选" else "筛选 ${picked.size}",
                         onClick = { filterOpen = !filterOpen },
-                        background = if (picked.isEmpty()) Color.White.copy(alpha = 0.5f) else Mint,
+                        background = if (picked.isEmpty()) Color.White.copy(alpha = 0.5f) else Accent,
                         contentColor = if (picked.isEmpty()) TextMain else Color.White,
                     )
                 },
@@ -151,8 +141,8 @@ fun BillsScreen(
                     onClick = { picked = emptySet() },
                     label = { Text("全部") },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MintSoft,
-                        selectedLabelColor = Mint,
+                        selectedContainerColor = AccentSoft,
+                        selectedLabelColor = Accent,
                     ),
                 )
                 Categories.expense.forEach { cat ->
@@ -163,8 +153,8 @@ fun BillsScreen(
                         },
                         label = { Text(cat) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MintSoft,
-                            selectedLabelColor = Mint,
+                            selectedContainerColor = AccentSoft,
+                            selectedLabelColor = Accent,
                         ),
                     )
                 }
@@ -182,6 +172,8 @@ fun BillsScreen(
                 month = month,
                 query = query,
                 picked = picked,
+                metric = metric,
+                selectMetric = { metric = it },
                 onOpen = onOpen,
             )
         }
@@ -207,6 +199,8 @@ private fun BillsMonthPage(
     month: YearMonth,
     query: String,
     picked: Set<String>,
+    metric: Metric,
+    selectMetric: (Metric) -> Unit,
     onOpen: (Transaction) -> Unit,
 ) {
     val list by remember(month) { vm.observeMonthOf(month) }
@@ -214,80 +208,28 @@ private fun BillsMonthPage(
     val pending by remember(month) { vm.observeMonthOf(month, Transaction.PENDING) }
         .collectAsStateWithLifecycle(emptyList())
 
-    val expense = remember(list) { list.filter { it.isExpense }.sumOf { it.amountCents } }
-    val income = remember(list) { list.filterNot { it.isExpense }.sumOf { it.amountCents } }
-    val balance = income - expense
-    val dayCount = remember(month) { Dates.dayCountForAverage(month) }
-    val avg = if (dayCount > 0) expense / dayCount else 0L
+    var selectedDay by rememberSaveable(month) { mutableStateOf<Int?>(null) }
+    val totals = remember(month, list) { MonthTotals(month, list) }
 
-    val dayValues = remember(list, month) {
-        val len = month.lengthOfMonth()
-        LongArray(len).also { arr ->
-            list.filter { it.isExpense }.forEach { item ->
-                val d = Dates.toLocalDate(item.time).dayOfMonth
-                if (d in 1..len) arr[d - 1] += item.amountCents
-            }
-        }
-    }
-
-    val filtered = remember(list, query, picked) {
+    val filtered = remember(list, query, picked, selectedDay) {
         list.filter { item ->
             val okCat = picked.isEmpty() || picked.contains(item.category)
             val okQuery = query.isBlank() ||
                 item.payee.contains(query, true) ||
                 item.category.contains(query, true) ||
                 item.note.contains(query, true)
-            okCat && okQuery
+            okCat && okQuery && (selectedDay == null || Dates.toLocalDate(item.time).dayOfMonth == selectedDay)
         }
     }
     val days = remember(filtered) { groupByDay(filtered) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = listBottomPadding),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         item {
-            WhiteCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DotStat(
-                        dotColor = ExpenseColor,
-                        label = "月支出",
-                        value = "¥" + Money.centsToYuan(expense),
-                        valueColor = ExpenseColor,
-                        modifier = Modifier.weight(1f),
-                    )
-                    DotStat(
-                        dotColor = IncomeColor,
-                        label = "月收入",
-                        value = "¥" + Money.centsToYuan(income),
-                        valueColor = IncomeColor,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                DailyBars(days = month.lengthOfMonth(), values = dayValues)
-            }
-        }
-
-        item { Spacer(Modifier.height(10.dp)) }
-
-        item {
-            WhiteCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "月结余：" + (if (balance < 0) "-¥" + Money.centsToYuan(-balance) else "¥" + Money.centsToYuan(balance)),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (balance < 0) ExpenseColor else IncomeColor,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        "日均支出：¥" + Money.centsToYuan(avg),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextMain,
-                    )
-                }
-            }
+            MonthlyOverview(totals, metric, selectMetric, selectedDay) { selectedDay = it }
         }
 
         if (pending.isNotEmpty()) {
@@ -300,7 +242,7 @@ private fun BillsMonthPage(
                         color = TextMain,
                         modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
                     )
-                    WhiteCard(padding = 0) {
+                    GlassCard(padding = 0) {
                         pending.forEachIndexed { index, item ->
                             BillRow(
                                 item = item,
@@ -313,13 +255,13 @@ private fun BillsMonthPage(
                                         Icon(
                                             Icons.Default.Check,
                                             contentDescription = null,
-                                            tint = Mint,
+                                            tint = Accent,
                                             modifier = Modifier.size(14.dp),
                                         )
                                         Text(
                                             " 入账",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = Mint,
+                                            color = Accent,
                                         )
                                     }
                                 },
@@ -330,7 +272,7 @@ private fun BillsMonthPage(
                                         .fillMaxWidth()
                                         .padding(start = 64.dp)
                                         .height(1.dp)
-                                        .background(Color(0xFFF0F3F0))
+                                        .background(HairLine)
                                 )
                             }
                         }
@@ -347,7 +289,7 @@ private fun BillsMonthPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "账单明细",
+                    selectedDay?.let { "${month.monthValue}月${it}日明细" } ?: "账单明细",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = TextMain,
@@ -358,14 +300,18 @@ private fun BillsMonthPage(
 
         if (days.isEmpty()) {
             item {
-                EmptyState(
-                    granted = true,
-                    title = if (query.isNotBlank() || picked.isNotEmpty()) "没有符合条件的记录" else "这个月还没有记录",
+                Text(
+                    when {
+                        query.isNotBlank() || picked.isNotEmpty() -> "没有符合条件的记录"
+                        selectedDay != null -> "这天没有记录"
+                        else -> "这个月还没有记录"
+                    },
+                    color = TextSub, modifier = Modifier.padding(vertical = 18.dp),
                 )
             }
         } else {
             days.forEach { (dayStart, items) ->
-                item(key = "bh$dayStart") {
+                if (selectedDay == null) item(key = "bh$dayStart") {
                     DayHeader(
                         dateMillis = dayStart,
                         dayExpense = items.filter { it.isExpense }.sumOf { it.amountCents },
@@ -373,7 +319,7 @@ private fun BillsMonthPage(
                     )
                 }
                 item(key = "bc$dayStart") {
-                    WhiteCard(padding = 0) {
+                    GlassCard(padding = 0) {
                         items.forEachIndexed { index, item ->
                             BillRow(item = item, onClick = { onOpen(item) })
                             if (index != items.lastIndex) {
@@ -382,75 +328,12 @@ private fun BillsMonthPage(
                                         .fillMaxWidth()
                                         .padding(start = 64.dp)
                                         .height(1.dp)
-                                        .background(Color(0xFFF0F3F0))
+                                        .background(HairLine)
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DotStat(
-    dotColor: Color,
-    label: String,
-    value: String,
-    valueColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(dotColor.copy(alpha = 0.55f))
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextSub)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = valueColor,
-        )
-    }
-}
-
-/** 按日柱状图：一个月每天一根柱子，空数据不画 */
-@Composable
-private fun DailyBars(days: Int, values: LongArray) {
-    val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
-    Column {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp)
-        ) {
-            if (days <= 0) return@Canvas
-            val slot = size.width / days
-            val barWidth = (slot * 0.45f).coerceAtLeast(1.5f)
-            values.forEachIndexed { index, value ->
-                if (value <= 0L) return@forEachIndexed
-                val ratio = value.toFloat() / max
-                val h = (ratio * (size.height - 4.dp.toPx())).coerceAtLeast(2.dp.toPx())
-                drawRoundRect(
-                    color = Mint,
-                    topLeft = Offset(index * slot + (slot - barWidth) / 2f, size.height - h),
-                    size = Size(barWidth, h),
-                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("1日", "8日", "15日", "22日", "29日").forEach {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = TextSub)
             }
         }
     }

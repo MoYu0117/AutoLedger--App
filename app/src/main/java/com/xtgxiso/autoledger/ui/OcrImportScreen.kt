@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -40,7 +40,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,11 +55,10 @@ import com.xtgxiso.autoledger.data.Transaction
 import com.xtgxiso.autoledger.ocr.OcrBill
 import com.xtgxiso.autoledger.ocr.OcrBillParser
 import com.xtgxiso.autoledger.ocr.OcrEngine
+import com.xtgxiso.autoledger.ui.theme.Accent
+import com.xtgxiso.autoledger.ui.theme.AccentSoft
 import com.xtgxiso.autoledger.ui.theme.ExpenseColor
 import com.xtgxiso.autoledger.ui.theme.IncomeColor
-import com.xtgxiso.autoledger.ui.theme.Mint
-import com.xtgxiso.autoledger.ui.theme.MintSoft
-import com.xtgxiso.autoledger.ui.theme.PageBg
 import com.xtgxiso.autoledger.ui.theme.TextMain
 import com.xtgxiso.autoledger.ui.theme.TextSub
 import com.xtgxiso.autoledger.util.Money
@@ -117,7 +115,7 @@ fun OcrImportScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(PageBg)
+            .lightField()
     ) {
         // 顶部栏
         Row(
@@ -128,7 +126,7 @@ fun OcrImportScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "返回", tint = TextMain)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextMain)
             }
             Text(
                 "识图记账",
@@ -158,7 +156,7 @@ fun OcrImportScreen(
                 Spacer(Modifier.height(24.dp))
                 Button(
                     onClick = { launcher.launch("image/*") },
-                    colors = ButtonDefaults.buttonColors(containerColor = Mint),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent),
                     shape = RoundedCornerShape(26.dp),
                 ) {
                     Text("选择图片")
@@ -175,7 +173,7 @@ fun OcrImportScreen(
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = { launcher.launch("image/*") },
-                        colors = ButtonDefaults.buttonColors(containerColor = Mint),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent),
                         shape = RoundedCornerShape(26.dp),
                     ) { Text("换一张图") }
                 }
@@ -244,7 +242,7 @@ fun OcrImportScreen(
                             onSave(txs)
                         },
                         enabled = checked.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Mint),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent),
                         shape = RoundedCornerShape(26.dp),
                     ) {
                         Text("确认导入")
@@ -296,11 +294,11 @@ private fun OcrBillRow(
     onEdit: () -> Unit,
 ) {
     Surface(
-        color = Color.White,
+        color = Color.Transparent,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp)),
+            .glass(RoundedCornerShape(16.dp)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -311,7 +309,7 @@ private fun OcrBillRow(
                 modifier = Modifier
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(if (checked) Mint else MintSoft)
+                    .background(if (checked) Accent else AccentSoft)
                     .clickable(onClick = onToggle),
                 contentAlignment = Alignment.Center,
             ) {
@@ -368,11 +366,10 @@ private fun EditOcrBillDialog(
     var payee by remember { mutableStateOf(bill.payee) }
     var amountText by remember { mutableStateOf(Money.centsToYuan(bill.amountCents)) }
     var isExpense by remember { mutableStateOf(bill.isExpense) }
-    var year by remember { mutableIntStateOf(initDate.year) }
-    var month by remember { mutableIntStateOf(initDate.monthValue) }
-    var day by remember { mutableIntStateOf(initDate.dayOfMonth) }
-    var hour by remember { mutableIntStateOf(initTime.hour) }
-    var minute by remember { mutableIntStateOf(initTime.minute) }
+    var date by remember { mutableStateOf(initDate) }
+    var time by remember { mutableStateOf(initTime) }
+    var pickingDate by remember { mutableStateOf(false) }
+    var pickingTime by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -399,43 +396,10 @@ private fun EditOcrBillDialog(
                 if (amountError != null) {
                     Text(amountError!!, style = MaterialTheme.typography.bodySmall, color = ExpenseColor)
                 }
-                // 收支切换
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    DirectionChip("支出", !isExpense, ExpenseColor) { isExpense = true }
-                    DirectionChip("收入", isExpense, IncomeColor) { isExpense = false }
-                }
-                // 日期
-                Text("日期", style = MaterialTheme.typography.labelMedium, color = TextSub)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WheelPicker(items = (2015..LocalDate.now().year).toList(), selected = year, onSelected = { year = it }, modifier = Modifier.weight(1f), format = { "$it" })
-                    Text("年", color = TextSub)
-                    WheelPicker(items = (1..12).toList(), selected = month, onSelected = { month = it }, modifier = Modifier.weight(0.8f))
-                    Text("月", color = TextSub)
-                    WheelPicker(
-                        items = (1..31).toList(), selected = day, onSelected = { day = it },
-                        modifier = Modifier.weight(0.8f),
-                        format = { it.toString() },
-                    )
-                    Text("日", color = TextSub)
-                }
-                // 时间
-                Text("时间", style = MaterialTheme.typography.labelMedium, color = TextSub)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WheelPicker(items = (0..23).toList(), selected = hour, onSelected = { hour = it }, modifier = Modifier.weight(1f))
-                    Text("时", color = TextSub)
-                    WheelPicker(items = (0..59).toList(), selected = minute, onSelected = { minute = it }, modifier = Modifier.weight(1f))
-                    Text("分", color = TextSub)
+                DirectionTabs(isExpense) { isExpense = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(date.toString(), { pickingDate = true })
+                    PillButton(time.withSecond(0).withNano(0).toString(), { pickingTime = true })
                 }
             }
         },
@@ -445,30 +409,14 @@ private fun EditOcrBillDialog(
                 if (cents == null || cents <= 0L) {
                     amountError = "请输入正确的金额"
                 } else {
-                    val d = runCatching { LocalDate.of(year, month, day.coerceIn(1, 28)) }.getOrNull() ?: LocalDate.now()
-                    val t = LocalTime.of(hour, minute)
-                    onConfirm(payee.ifBlank { "未识别商户" }, cents, isExpense, d, t)
+                    onConfirm(payee.ifBlank { "未识别商户" }, cents, isExpense, date, time)
                 }
             }) { Text("确定") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
-}
-
-@Composable
-private fun DirectionChip(label: String, selected: Boolean, color: Color, onClick: () -> Unit) {
-    Surface(
-        color = if (selected) color.copy(alpha = 0.15f) else MintSoft,
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) color else TextSub,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-        )
-    }
+    if (pickingDate) DatePanel(date, { pickingDate = false }) { date = it; pickingDate = false }
+    if (pickingTime) TimePanel(time, { pickingTime = false }) { time = it; pickingTime = false }
 }
 
 /** 把 content:// 的 Uri 拷到应用缓存目录，拿到文件绝对路径给 BitmapFactory 用 */

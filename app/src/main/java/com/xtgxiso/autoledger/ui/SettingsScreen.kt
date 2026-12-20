@@ -1,5 +1,14 @@
 package com.xtgxiso.autoledger.ui
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -29,8 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,17 +53,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xtgxiso.autoledger.BuildConfig
 import com.xtgxiso.autoledger.data.AppSettings
 import com.xtgxiso.autoledger.data.RuleEntity
+import com.xtgxiso.autoledger.service.EntryNotifications
+import com.xtgxiso.autoledger.ui.theme.Accent
+import com.xtgxiso.autoledger.ui.theme.AccentSoft
 import com.xtgxiso.autoledger.ui.theme.ExpenseColor
 import com.xtgxiso.autoledger.ui.theme.IncomeColor
-import com.xtgxiso.autoledger.ui.theme.Mint
-import com.xtgxiso.autoledger.ui.theme.MintSoft
-import com.xtgxiso.autoledger.ui.theme.PageBg
 import com.xtgxiso.autoledger.ui.theme.TextMain
 import com.xtgxiso.autoledger.ui.theme.TextSub
 import com.xtgxiso.autoledger.util.AppInfo
@@ -66,10 +76,10 @@ import com.xtgxiso.autoledger.util.loadLaunchableApps
 import com.xtgxiso.autoledger.util.openAppDetailSettings
 import com.xtgxiso.autoledger.util.openBatteryOptimizationSettings
 import com.xtgxiso.autoledger.util.openNotificationListenerSettings
+import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.YearMonth
 
 /**
  * 「我的」页面。
@@ -83,7 +93,8 @@ import java.time.YearMonth
  *    现在推迟到用户真的展开「监听其他应用」时才扫，且只扫一次。
  */
 @Composable
-fun SettingsScreen(vm: LedgerViewModel) {
+fun SettingsScreen(vm: LedgerViewModel, checking: Boolean, checkUpdates: () -> Unit) {
+    var copyFeedback by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val watched by vm.watchedPackages.collectAsStateWithLifecycle()
@@ -91,6 +102,15 @@ fun SettingsScreen(vm: LedgerViewModel) {
     val rules by vm.rules.collectAsStateWithLifecycle()
     val totalCount by vm.totalCount.collectAsStateWithLifecycle()
     val granted = rememberNotificationAccess()
+    var alerts by remember { mutableStateOf(EntryNotifications.enabled(context)) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        alerts = EntryNotifications.enabled(context)
+        if (!it) EntryNotifications.openSettings(context)
+    }
+    LifecycleResumeEffect(Unit) {
+        alerts = EntryNotifications.enabled(context)
+        onPauseOrDispose {}
+    }
 
     var showOthers by rememberSaveable { mutableStateOf(false) }
     var rulesExpanded by rememberSaveable { mutableStateOf(false) }
@@ -110,194 +130,235 @@ fun SettingsScreen(vm: LedgerViewModel) {
         }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            MintHeader(bottomPadding = 18) {
-                Text(
-                    "我的",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMain,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "所有数据只存在这台手机上，不联网、不上传",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMain.copy(alpha = 0.7f),
-                )
-            }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(bottomPadding = 18) {
+            Text(
+                "我的",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = TextMain,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "账单保存在本机 · 识图在本地完成",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMain.copy(alpha = 0.7f),
+            )
         }
-
-        // ——— 自动记账 ———
-        item {
-            SettingsCard {
-                SectionTitle("自动记账")
-                ClickRow(
-                    title = "通知读取权限",
-                    subtitle = if (granted) "已开启，可以正常收通知" else "未开启，App 收不到任何支付通知",
-                    value = if (granted) "已开启" else "去开启",
-                    valueColor = if (granted) IncomeColor else ExpenseColor,
-                    onClick = { openNotificationListenerSettings(context) },
-                )
-                Divider()
-                SwitchRow(
-                    title = "全自动入账",
-                    subtitle = if (autoConfirm) "识别到就直接记账，事后可改" else "先进「待确认」，你点一下才入账",
-                    checked = autoConfirm,
-                    onCheckedChange = { vm.setAutoConfirm(it) },
-                )
-                Divider()
-                SwitchRow(
-                    title = "微信",
-                    subtitle = "com.tencent.mm",
-                    checked = watched.contains(AppSettings.PKG_WECHAT),
-                    onCheckedChange = { vm.toggleWatch(AppSettings.PKG_WECHAT, it) },
-                )
-                SwitchRow(
-                    title = "支付宝",
-                    subtitle = "com.eg.android.AlipayGphone",
-                    checked = watched.contains(AppSettings.PKG_ALIPAY),
-                    onCheckedChange = { vm.toggleWatch(AppSettings.PKG_ALIPAY, it) },
-                )
-                TextButton(
-                    onClick = { showOthers = !showOthers },
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        if (showOthers) "收起其他应用" else "监听其他应用",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Mint,
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = listBottomPadding),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // ——— 自动记账 ———
+            item {
+                SettingsCard {
+                    SectionTitle("自动记账")
+                    ClickRow(
+                        title = "通知读取权限",
+                        subtitle = if (granted) "允许识别支付平台发来的通知" else "开启后才能识别支付通知",
+                        value = if (granted) "已开启" else "去开启",
+                        valueColor = if (granted) IncomeColor else ExpenseColor,
+                        onClick = { openNotificationListenerSettings(context) },
                     )
-                }
-                if (showOthers) {
-                    val list = apps
-                    when {
-                        list == null -> Text("正在读取应用列表…", style = MaterialTheme.typography.bodySmall, color = TextSub)
-                        list.isEmpty() -> Text(
-                            "没读到应用列表，可能需要在系统设置里允许「读取应用列表」权限。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSub,
-                        )
-                        else -> {
-                            val others = remember(list) {
-                                list.filter {
-                                    it.pkg != AppSettings.PKG_WECHAT && it.pkg != AppSettings.PKG_ALIPAY
-                                }
-                            }
-                            // 同样用固定高度的内层 LazyColumn：装了几百个 App 也不会一次性全组合
-                            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                                items(others, key = { it.pkg }) { app ->
-                                    SwitchRow(
-                                        title = app.label,
-                                        subtitle = app.pkg,
-                                        checked = watched.contains(app.pkg),
-                                        onCheckedChange = { vm.toggleWatch(app.pkg, it) },
-                                    )
-                                }
-                            }
+                    Divider()
+                    ClickRow(
+                        title = "入账成功通知",
+                        subtitle = "自动入账后提醒金额和来源平台",
+                        value = if (alerts) "已开启" else "去开启",
+                        valueColor = if (alerts) IncomeColor else Accent,
+                    ) {
+                        if (EntryNotifications.needsPermission(context)) {
+                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            EntryNotifications.openSettings(context)
                         }
                     }
-                }
-            }
-        }
-
-        // ——— 识别规则（默认折叠，解决卡顿）———
-        item {
-            SettingsCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("识别规则", modifier = Modifier.weight(1f))
+                    Divider()
+                    SwitchRow(
+                        title = "全自动入账",
+                        subtitle = if (autoConfirm) "识别到就直接记账，事后可改" else "先进「待确认」，你点一下才入账",
+                        checked = autoConfirm,
+                        onCheckedChange = { vm.setAutoConfirm(it) },
+                    )
+                    Divider()
+                    SwitchRow(
+                        title = "微信",
+                        subtitle = "识别微信支付通知",
+                        checked = watched.contains(AppSettings.PKG_WECHAT),
+                        onCheckedChange = { vm.toggleWatch(AppSettings.PKG_WECHAT, it) },
+                    )
+                    SwitchRow(
+                        title = "支付宝",
+                        subtitle = "识别支付宝交易提醒",
+                        checked = watched.contains(AppSettings.PKG_ALIPAY),
+                        onCheckedChange = { vm.toggleWatch(AppSettings.PKG_ALIPAY, it) },
+                    )
                     TextButton(
-                        onClick = { rulesExpanded = !rulesExpanded },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        onClick = { showOthers = !showOthers },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            "${rules.size} 条 · " + if (rulesExpanded) "收起" else "展开",
+                            if (showOthers) "收起其他应用" else "监听其他应用",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Mint,
+                            color = Accent,
                         )
                     }
-                }
-                Text(
-                    "微信/支付宝改了通知文案时，在这里加关键词就能修好，不用重新打包。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSub,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallMintButton("＋ 新增规则") { showAddRule = true }
-                    SmallMintButton("测试一句话") { showTest = true }
-                }
-                if (rulesExpanded) {
-                    Spacer(Modifier.height(8.dp))
-                    if (rules.isEmpty()) {
-                        Text("还没有规则", style = MaterialTheme.typography.bodySmall, color = TextSub)
-                    } else {
-                        // 内层独立 LazyColumn + 最大高度：规则再多也只组合可见部分
-                        LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
-                            items(rules, key = { it.id }) { rule ->
-                                RuleRow(rule = rule, onDelete = { vm.deleteRule(rule.id) })
+                    if (showOthers) {
+                        val list = apps
+                        when {
+                            list == null -> Text("正在读取应用列表…", style = MaterialTheme.typography.bodySmall, color = TextSub)
+                            list.isEmpty() -> Text(
+                                "没读到应用列表，可能需要在系统设置里允许「读取应用列表」权限。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSub,
+                            )
+                            else -> {
+                                val others = remember(list) {
+                                    list.filter {
+                                        it.pkg != AppSettings.PKG_WECHAT && it.pkg != AppSettings.PKG_ALIPAY
+                                    }
+                                }
+                                // 同样用固定高度的内层 LazyColumn：装了几百个 App 也不会一次性全组合
+                                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                                    items(others, key = { it.pkg }) { app ->
+                                        SwitchRow(
+                                            title = app.label,
+                                            subtitle = app.pkg,
+                                            checked = watched.contains(app.pkg),
+                                            onCheckedChange = { vm.toggleWatch(app.pkg, it) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // ——— 保活 ———
-        item {
-            SettingsCard {
-                SectionTitle("后台保活（重要）")
-                Text(
-                    "国产系统会自动杀后台。这三项不设置，会出现「用着用着就不记账了」。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSub,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-                ClickRow("① 电池优化白名单", "设为「不限制 / 允许后台运行」", "去设置") {
-                    openBatteryOptimizationSettings(context)
+            // ——— 识别规则（默认折叠，解决卡顿）———
+            item {
+                SettingsCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle("识别规则", modifier = Modifier.weight(1f))
+                        TextButton(
+                            onClick = { rulesExpanded = !rulesExpanded },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                "${rules.size} 条 · " + if (rulesExpanded) "收起" else "展开",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Accent,
+                            )
+                        }
+                    }
+                    Text(
+                        "微信/支付宝改了通知文案时，在这里加关键词就能修好，不用重新打包。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallAccentButton("＋ 新增规则") { showAddRule = true }
+                        SmallAccentButton("测试一句话") { showTest = true }
+                    }
+                    if (rulesExpanded) {
+                        Spacer(Modifier.height(8.dp))
+                        if (rules.isEmpty()) {
+                            Text("还没有规则", style = MaterialTheme.typography.bodySmall, color = TextSub)
+                        } else {
+                            // 内层独立 LazyColumn + 最大高度：规则再多也只组合可见部分
+                            LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                                items(rules, key = { it.id }) { rule ->
+                                    RuleRow(rule = rule, onDelete = { vm.deleteRule(rule.id) })
+                                }
+                            }
+                        }
+                    }
                 }
-                ClickRow("② 自启动", "应用详情里打开「自启动 / 关联启动」", "应用详情") {
-                    openAppDetailSettings(context)
+            }
+
+            // ——— 保活 ———
+            item {
+                SettingsCard {
+                    SectionTitle("后台运行")
+                    Text(
+                        "如果锁屏后经常漏记，请检查以下两项设置。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSub,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    ClickRow("① 电池优化白名单", "设为「不限制 / 允许后台运行」", "去设置") {
+                        openBatteryOptimizationSettings(context)
+                    }
+                    ClickRow("② 自启动", "应用详情里打开「自启动 / 关联启动」", "应用详情") {
+                        openAppDetailSettings(context)
+                    }
                 }
-                ClickRow("③ 通知权限", "确认系统没把本应用的通知关掉", "应用详情") {
-                    openAppDetailSettings(context)
+            }
+
+            // ——— 数据 ———
+            item {
+                SettingsCard {
+                    SectionTitle("数据")
+                    ClickRow("本地记录总数", "含已入账和待确认记录", "$totalCount 条") {}
+                    Divider()
+                    ClickRow("清空全部记录", "删除后不可恢复，请谨慎操作", "清空", valueColor = ExpenseColor) {
+                        showClear = true
+                    }
+                    Divider()
+                    ClickRow("删除 N 月前数据", "清理很久以前的账单，月数可选", "去清理") {
+                        showDeleteBefore = true
+                    }
+                }
+            }
+
+            item {
+                SettingsCard {
+                    SectionTitle("关于")
+                    ClickRow("应用版本", "", "v" + BuildConfig.VERSION_NAME)
+                    Divider()
+                    ClickRow("检查更新", "", if (checking) "检查中…" else "›",
+                        onClick = if (checking) null else checkUpdates)
+                    Divider()
+                    ClickRow("意见反馈", "", "›") {
+                        val subject = "自动记账 · 问题反馈"
+                        val body = """
+                            问题描述或建议：
+
+
+                            应用版本：v${BuildConfig.VERSION_NAME}
+                            手机型号：${Build.MANUFACTURER} ${Build.MODEL}
+                            Android 版本：${Build.VERSION.RELEASE}
+                        """.trimIndent()
+                        val uri = Uri.parse("mailto:$FEEDBACK_EMAIL?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}")
+                        val draft = Intent(Intent.ACTION_SENDTO, uri).apply {
+                            putExtra(Intent.EXTRA_EMAIL, arrayOf(FEEDBACK_EMAIL))
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                            putExtra(Intent.EXTRA_TEXT, body)
+                        }
+                        runCatching { context.startActivity(draft) }.onFailure { copyFeedback = true }
+                    }
                 }
             }
         }
+    }
 
-        // ——— 数据 ———
-        item {
-            SettingsCard {
-                SectionTitle("数据")
-                ClickRow("本地记录总数", "全部存在这台手机上，不联网、不上传", "$totalCount 条") {}
-                Divider()
-                ClickRow("清空全部记录", "删除后不可恢复，请谨慎操作", "清空", valueColor = ExpenseColor) {
-                    showClear = true
-                }
-                Divider()
-                ClickRow("删除 N 月前数据", "清理很久以前的账单，月数可选", "去清理") {
-                    showDeleteBefore = true
-                }
-            }
-        }
-
-        item {
-            SettingsCard {
-                SectionTitle("关于")
-                ClickRow("版本", "个人自用版", "v" + BuildConfig.VERSION_NAME) {}
-                Text(
-                    "仅限个人自用，请勿分发给他人，也不可上架应用商店。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSub,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-        }
+    if (copyFeedback) {
+        AlertDialog(
+            onDismissRequest = { copyFeedback = false },
+            title = { Text("无法打开邮件应用") },
+            text = { Text("你可以通过其他邮箱发送反馈至 $FEEDBACK_EMAIL") },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("反馈邮箱", FEEDBACK_EMAIL))
+                    copyFeedback = false
+                    Toast.makeText(context, "邮箱地址已复制", Toast.LENGTH_SHORT).show()
+                }) { Text("复制邮箱") }
+            },
+            dismissButton = { TextButton(onClick = { copyFeedback = false }) { Text("取消") } },
+        )
     }
 
     if (showAddRule) {
@@ -383,15 +444,7 @@ fun SettingsScreen(vm: LedgerViewModel) {
 
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-    ) {
-        Column(Modifier.padding(16.dp)) { content() }
-    }
+    GlassCard(modifier = Modifier.padding(horizontal = 16.dp)) { content() }
 }
 
 @Composable
@@ -411,16 +464,16 @@ private fun Divider() {
 }
 
 @Composable
-private fun SmallMintButton(text: String, onClick: () -> Unit) {
+private fun SmallAccentButton(text: String, onClick: () -> Unit) {
     Surface(
-        color = MintSoft,
+        color = AccentSoft,
         shape = RoundedCornerShape(50),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            color = Mint,
+            color = Accent,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
         )
     }
@@ -431,19 +484,19 @@ private fun ClickRow(
     title: String,
     subtitle: String,
     value: String,
-    valueColor: androidx.compose.ui.graphics.Color = Mint,
-    onClick: () -> Unit,
+    valueColor: androidx.compose.ui.graphics.Color = Accent,
+    onClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 48.dp).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = TextMain)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSub)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSub)
         }
         Spacer(Modifier.width(8.dp))
         Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor)
@@ -460,7 +513,7 @@ private fun SwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -468,14 +521,7 @@ private fun SwitchRow(
             Text(title, style = MaterialTheme.typography.bodyLarge, color = TextMain)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSub)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = androidx.compose.ui.graphics.Color.White,
-                checkedTrackColor = Mint,
-            ),
-        )
+        LiquidSwitch(checked)
     }
 }
 
@@ -492,11 +538,11 @@ private fun RuleRow(rule: RuleEntity, onDelete: () -> Unit) {
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(color = MintSoft, shape = RoundedCornerShape(6.dp)) {
+        Surface(color = AccentSoft, shape = RoundedCornerShape(6.dp)) {
             Text(
                 kindLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = Mint,
+                color = Accent,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -543,8 +589,8 @@ private fun AddRuleDialog(
                             onClick = { kind = k },
                             label = { Text(label, style = MaterialTheme.typography.labelMedium) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MintSoft,
-                                selectedLabelColor = Mint,
+                                selectedContainerColor = AccentSoft,
+                                selectedLabelColor = Accent,
                             ),
                         )
                     }
@@ -571,8 +617,8 @@ private fun AddRuleDialog(
                                 onClick = { category = cat },
                                 label = { Text(cat, style = MaterialTheme.typography.labelMedium) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MintSoft,
-                                    selectedLabelColor = Mint,
+                                    selectedContainerColor = AccentSoft,
+                                    selectedLabelColor = Accent,
                                 ),
                             )
                         }
@@ -668,35 +714,10 @@ private fun DeleteBeforeDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("删除多久前的数据？") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "删除多少个月之前的全部账单",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSub,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    WheelPicker(
-                        items = (1..36).toList(),
-                        selected = months,
-                        onSelected = onMonthsChange,
-                        modifier = Modifier.width(130.dp),
-                    )
-                    Text(
-                        " 个月前",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextMain,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(months) }) { Text("删除") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+    MonthRangePanel(months, onDismiss) {
+        onMonthsChange(it)
+        onConfirm(it)
+    }
 }
+
+private const val FEEDBACK_EMAIL = "1757375142@qq.com"

@@ -4,6 +4,7 @@ import android.app.Application
 import com.xtgxiso.autoledger.data.AppDatabase
 import com.xtgxiso.autoledger.data.AppSettings
 import com.xtgxiso.autoledger.data.TransactionRepository
+import com.xtgxiso.autoledger.service.EntryNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,7 @@ class AutoLedgerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        EntryNotifications.createChannel(this)
         // 首次安装写入默认识别规则
         appScope.launch { repository.seedDefaultsIfNeeded() }
     }

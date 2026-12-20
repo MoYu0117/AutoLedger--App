@@ -17,14 +17,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -34,28 +34,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xtgxiso.autoledger.data.Transaction
-import com.xtgxiso.autoledger.ui.theme.BandBottom
-import com.xtgxiso.autoledger.ui.theme.BandTop
+import com.xtgxiso.autoledger.ui.theme.Accent
+import com.xtgxiso.autoledger.ui.theme.AccentSoft
 import com.xtgxiso.autoledger.ui.theme.ExpenseColor
 import com.xtgxiso.autoledger.ui.theme.IncomeColor
-import com.xtgxiso.autoledger.ui.theme.Mint
-import com.xtgxiso.autoledger.ui.theme.MintSoft
-import com.xtgxiso.autoledger.ui.theme.NavyPill
 import com.xtgxiso.autoledger.ui.theme.TextMain
 import com.xtgxiso.autoledger.ui.theme.TextSub
 import com.xtgxiso.autoledger.ui.theme.colorForCategory
-import com.xtgxiso.autoledger.util.Categories
 import com.xtgxiso.autoledger.util.Dates
 import com.xtgxiso.autoledger.util.Money
 import com.xtgxiso.autoledger.util.isNotificationAccessGranted
@@ -82,44 +77,37 @@ fun rememberNotificationAccess(): Boolean {
 }
 
 /**
- * 顶部青绿色带。
+ * 顶部标题区。
  * 会一直画到状态栏下面（界面开了 edge-to-edge），内部内容自动避开状态栏。
  */
 @Composable
-fun MintHeader(
+fun PageHeader(
     modifier: Modifier = Modifier,
     bottomPadding: Int = 18,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(BandTop, BandBottom))),
+            .fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(top = 6.dp, bottom = bottomPadding.dp),
+                .padding(top = 10.dp, bottom = bottomPadding.dp),
             content = content,
         )
     }
 }
 
-/** 白卡片 */
+/** 浅色玻璃卡片 */
 @Composable
-fun WhiteCard(
+fun GlassCard(
     modifier: Modifier = Modifier,
     padding: Int = 16,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        color = Color.White,
-        shape = RoundedCornerShape(20.dp),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(padding.dp), content = content)
-    }
+    Column(modifier.fillMaxWidth().glass().padding(padding.dp), content = content)
 }
 
 /** 月份切换行（放在色带上，深色字） */
@@ -137,7 +125,7 @@ fun MonthNavRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onPrev, modifier = Modifier.size(30.dp)) {
-            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "上个月", tint = TextMain)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上个月", tint = TextMain)
         }
         Text(
             Dates.monthLabel(month),
@@ -150,7 +138,7 @@ fun MonthNavRow(
         )
         IconButton(onClick = onNext, enabled = canGoNext, modifier = Modifier.size(30.dp)) {
             Icon(
-                Icons.Default.KeyboardArrowRight,
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = "下个月",
                 tint = if (canGoNext) TextMain else TextMain.copy(alpha = 0.3f),
             )
@@ -178,7 +166,7 @@ fun MonthSelector(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
+                .liquidClick(onClick)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -201,62 +189,30 @@ fun MonthSelector(
 fun PillButton(
     text: String,
     onClick: () -> Unit,
-    background: Color = MintSoft,
-    contentColor: Color = Mint,
+    background: Color = AccentSoft,
+    contentColor: Color = Accent,
+    icon: ImageVector? = null,
 ) {
     Surface(
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(0.65f)),
         color = background,
         shape = RoundedCornerShape(50),
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .liquidClick(onClick),
     ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge,
-            color = contentColor,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
-}
-
-/** 分段控件：选中项是深墨蓝胶囊，和截图一致 */
-@Composable
-fun SegmentedTabs(
-    options: List<String>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    onBand: Boolean = false,
-) {
-    Surface(
-        color = if (onBand) Color.White.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(50),
-        modifier = modifier,
-    ) {
-        Row(Modifier.padding(3.dp)) {
-            options.forEachIndexed { index, label ->
-                val active = index == selected
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (active) NavyPill else Color.Transparent)
-                        .clickable { onSelect(index) }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                        color = if (active) Color.White else TextSub,
-                    )
-                }
-            }
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = contentColor)
+            Text(text, style = MaterialTheme.typography.labelLarge, color = contentColor)
         }
     }
 }
 
-/** 分类图标：圆形底 + emoji（不额外引入图片资源） */
+/** 分类图标：浅色底与线性图标 */
 @Composable
 fun CategoryBadge(category: String, size: Int = 38) {
     val color = colorForCategory(category)
@@ -264,10 +220,10 @@ fun CategoryBadge(category: String, size: Int = 38) {
         modifier = Modifier
             .size(size.dp)
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.14f)),
+            .background(color.copy(alpha = 0.10f)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(Categories.emoji(category), fontSize = (size * 0.45f).sp)
+        Icon(categoryIcon(category), null, Modifier.size((size * 0.53f).dp), tint = color)
     }
 }
 
@@ -330,11 +286,11 @@ fun BillRow(
 /** 「自动记账」小标签：只给通知监听自动入账的记录打上，手动记的没有 */
 @Composable
 private fun AutoBadge() {
-    Surface(color = MintSoft, shape = RoundedCornerShape(50)) {
+    Surface(color = AccentSoft, shape = RoundedCornerShape(50)) {
         Text(
             "自动记账",
             style = MaterialTheme.typography.labelSmall,
-            color = Mint,
+            color = Accent,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
@@ -376,7 +332,7 @@ fun ThinProgress(percent: Float, color: Color, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .height(7.dp)
             .clip(RoundedCornerShape(50))
-            .background(MintSoft),
+            .background(AccentSoft),
     ) {
         Box(
             Modifier
@@ -403,25 +359,25 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun PermissionBanner(onClick: () -> Unit) {
     Surface(
-        color = Color(0xFFFFF3E2),
+        color = Color.Transparent,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .glass(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(
-                "还没开通知读取权限",
+                "开启自动记账",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF8A5300),
+                color = Accent,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "不开权限，App 收不到支付通知，也就不会自动记账。点这里去开启 →",
+                "允许读取支付通知后，即可自动识别收支。去开启 ›",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8A5300),
+                color = Accent,
             )
         }
     }

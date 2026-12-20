@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.view.View
 import android.widget.RemoteViews
 import com.xtgxiso.autoledger.AutoLedgerApp
 import com.xtgxiso.autoledger.MainActivity
@@ -31,12 +30,17 @@ class LedgerWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        for (id in appWidgetIds) {
-            updateWidget(context, appWidgetManager, id)
+        val pending = goAsync()
+        scope.launch {
+            try {
+                updateWidgets(context, appWidgetManager, appWidgetIds)
+            } finally {
+                pending?.finish()
+            }
         }
     }
 
-    private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+    private suspend fun updateWidgets(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val views = RemoteViews(context.packageName, R.layout.widget_ledger)
 
         // 点卡片主体 / 查看账单 -> 打开 App 主页
@@ -45,21 +49,18 @@ class LedgerWidgetProvider : AppWidgetProvider() {
         // 点 + -> 直接进记一笔
         views.setOnClickPendingIntent(R.id.widget_add, appPendingIntent(context, true))
 
-        // 先放占位，再异步读库填充
-        scope.launch {
-            val todayStart = Dates.todayStart()
-            val todayEnd = todayStart + 24L * 60 * 60 * 1000
-            val list = runCatching {
-                AutoLedgerApp.instance.repository.todayRange(todayStart, todayEnd)
-            }.getOrDefault(emptyList())
+        val todayStart = Dates.todayStart()
+        val todayEnd = todayStart + 24L * 60 * 60 * 1000
+        val list = runCatching {
+            AutoLedgerApp.instance.repository.todayRange(todayStart, todayEnd)
+        }.getOrDefault(emptyList())
 
-            val expense = list.filter { it.isExpense }.sumOf { it.amountCents }
-            val income = list.filterNot { it.isExpense }.sumOf { it.amountCents }
+        val expense = list.filter { it.isExpense }.sumOf { it.amountCents }
+        val income = list.filterNot { it.isExpense }.sumOf { it.amountCents }
 
-            views.setTextViewText(R.id.widget_expense_amount, "¥" + Money.centsToYuan(expense))
-            views.setTextViewText(R.id.widget_income_amount, "¥" + Money.centsToYuan(income))
-            manager.updateAppWidget(widgetId, views)
-        }
+        views.setTextViewText(R.id.widget_expense_amount, "¥" + Money.centsToYuan(expense))
+        views.setTextViewText(R.id.widget_income_amount, "¥" + Money.centsToYuan(income))
+        manager.updateAppWidget(ids, views)
     }
 
     private fun appPendingIntent(context: Context, openAdd: Boolean): PendingIntent {

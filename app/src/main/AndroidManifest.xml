@@ -13,6 +13,8 @@
     <!-- 联网检查新版本：读取 Gitee 仓库根目录 version.json（只读，不采集任何数据） -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".AutoLedgerApp"
         android:allowBackup="true"

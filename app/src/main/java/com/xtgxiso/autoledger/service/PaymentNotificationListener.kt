@@ -10,6 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.xtgxiso.autoledger.data.IngestResult
+import com.xtgxiso.autoledger.widget.LedgerWidgetProvider
 
 /**
  * 核心服务：监听支付类通知。
@@ -25,9 +29,13 @@ class PaymentNotificationListener : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // 避免并发投递在同一笔交易写入前都通过去重检查。
+    private val ingestLock = Mutex()
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn ?: return
         val pkg = notification.packageName ?: return
+        if (pkg == packageName) return
         val extras = notification.notification?.extras ?: return
 
         // 提取标题与正文（正文可能分散在 text / bigText / textLines 里）
@@ -54,8 +62,14 @@ class PaymentNotificationListener : NotificationListenerService() {
                 // 只处理用户勾选过的 App，避免把无关通知也解析一遍
                 if (!app.settings.isWatched(pkg)) return@launch
 
-                val result = app.repository.ingest(pkg, title, body, postedAt)
-                Log.d(TAG, "[$pkg] $title | $body -> $result")
+                ingestLock.withLock {
+                    val result = app.repository.ingest(pkg, title, body, postedAt)
+                    if (result is IngestResult.Inserted && !result.pending) {
+                        runCatching { EntryNotifications.show(app, pkg, result.parsed) }
+                            .onFailure { Log.w(TAG, "发送入账提醒失败", it) }
+                        LedgerWidgetProvider.refreshAll(app)
+                    }
+                }
             } catch (t: Throwable) {
                 Log.w(TAG, "解析通知失败", t)
             }

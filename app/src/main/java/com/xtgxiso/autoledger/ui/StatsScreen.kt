@@ -2,7 +2,7 @@ package com.xtgxiso.autoledger.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +22,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,15 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xtgxiso.autoledger.data.Transaction
+import com.xtgxiso.autoledger.ui.theme.Accent
 import com.xtgxiso.autoledger.ui.theme.ExpenseColor
+import com.xtgxiso.autoledger.ui.theme.HairLine
 import com.xtgxiso.autoledger.ui.theme.IncomeColor
-import com.xtgxiso.autoledger.ui.theme.Mint
-import com.xtgxiso.autoledger.ui.theme.MintSoft
-import com.xtgxiso.autoledger.ui.theme.PageBg
 import com.xtgxiso.autoledger.ui.theme.TextMain
 import com.xtgxiso.autoledger.ui.theme.TextSub
 import com.xtgxiso.autoledger.ui.theme.colorForCategory
-import com.xtgxiso.autoledger.util.Categories
 import com.xtgxiso.autoledger.util.Dates
 import com.xtgxiso.autoledger.util.Money
 import java.time.LocalDate
@@ -77,10 +74,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun StatsScreen(
     vm: LedgerViewModel,
-    onAdd: () -> Unit,
+    onAdd: (LocalDate) -> Unit,
     onOpen: (Transaction) -> Unit,
 ) {
-    val vmMonth by vm.month.collectAsStateWithLifecycle()
+    var metric by rememberSaveable { mutableStateOf(Metric.Expense) }
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { MAX_MONTHS })
     val scope = rememberCoroutineScope()
@@ -89,14 +86,13 @@ fun StatsScreen(
     val pagerMonth = remember(pagerState.currentPage) {
         YearMonth.now().minusMonths(pagerState.currentPage.toLong())
     }
-    val displayMonth = if (mode == 0) pagerMonth else vmMonth
+    val displayMonth = pagerMonth
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(PageBg)
     ) {
-        MintHeader(bottomPadding = 14) {
+        PageHeader(bottomPadding = 14) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 SegmentedTabs(
                     options = listOf("报表", "日历"),
@@ -112,20 +108,15 @@ fun StatsScreen(
             )
         }
 
-        if (mode == 0) {
-            HorizontalPager(
-                state = pagerState,
-                reverseLayout = true,
-                modifier = Modifier.weight(1f),
-            ) { page ->
-                val m = remember(page) { YearMonth.now().minusMonths(page.toLong()) }
-                val list by remember(m) { vm.observeMonthOf(m) }
-                    .collectAsStateWithLifecycle(emptyList())
-                ReportBody(month = m, list = list)
+        HorizontalPager(
+            state = pagerState, reverseLayout = true, modifier = Modifier.weight(1f),
+        ) { page ->
+            val m = remember(page) { YearMonth.now().minusMonths(page.toLong()) }
+            val list by remember(m) { vm.observeMonthOf(m) }.collectAsStateWithLifecycle(emptyList())
+            if (mode == 0) ReportBody(month = m, list = list)
+            else Column(Modifier.fillMaxSize()) {
+                CalendarBody(m, list, onAdd, onOpen, metric) { metric = it }
             }
-        } else {
-            val list by vm.transactions.collectAsStateWithLifecycle()
-            CalendarBody(month = vmMonth, list = list, onAdd = onAdd, onOpen = onOpen)
         }
     }
 
@@ -134,13 +125,8 @@ fun StatsScreen(
             initial = displayMonth,
             onDismiss = { showMonthPicker = false },
             onConfirm = { ym ->
-                if (mode == 0) {
-                    val target = Dates.monthsBetween(ym, YearMonth.now()).toInt()
-                        .coerceIn(0, MAX_MONTHS - 1)
-                    scope.launch { pagerState.scrollToPage(target) }
-                } else {
-                    vm.setMonth(ym)
-                }
+                val target = Dates.monthsBetween(ym, YearMonth.now()).toInt().coerceIn(0, MAX_MONTHS - 1)
+                scope.launch { pagerState.scrollToPage(target) }
                 showMonthPicker = false
             },
         )
@@ -184,7 +170,7 @@ private fun ReportBody(month: YearMonth, list: List<Transaction>) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = listBottomPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (total == 0L && income == 0L) {
@@ -193,7 +179,7 @@ private fun ReportBody(month: YearMonth, list: List<Transaction>) {
         }
 
         item {
-            WhiteCard {
+            GlassCard {
                 Row {
                     TopStat("月支出", "¥" + Money.centsToYuan(expense), ExpenseColor, Modifier.weight(1f))
                     TopStat("月收入", "¥" + Money.centsToYuan(income), IncomeColor, Modifier.weight(1f))
@@ -222,7 +208,7 @@ private fun ReportBody(month: YearMonth, list: List<Transaction>) {
         }
 
         item {
-            WhiteCard(padding = 0) {
+            GlassCard(padding = 0) {
                 slices.forEachIndexed { index, slice ->
                     SliceRow(slice = slice, total = total)
                     if (index != slices.lastIndex) {
@@ -231,7 +217,7 @@ private fun ReportBody(month: YearMonth, list: List<Transaction>) {
                                 .fillMaxWidth()
                                 .padding(start = 62.dp, end = 16.dp)
                                 .height(1.dp)
-                                .background(Color(0xFFF0F3F0))
+                                .background(HairLine)
                         )
                     }
                 }
@@ -433,137 +419,76 @@ private fun SliceRow(slice: Slice, total: Long) {
 private fun androidx.compose.foundation.layout.ColumnScope.CalendarBody(
     month: YearMonth,
     list: List<Transaction>,
-    onAdd: () -> Unit,
+    onAdd: (LocalDate) -> Unit,
     onOpen: (Transaction) -> Unit,
+    metric: Metric,
+    selectMetric: (Metric) -> Unit,
 ) {
-    var metric by rememberSaveable { mutableIntStateOf(0) } // 0 支出 1 收入 2 结余
-    val defaultDay = remember(month) {
-        if (Dates.isThisMonth(month)) LocalDate.now().dayOfMonth else 1
-    }
+    val today = LocalDate.now()
+    val defaultDay = if (YearMonth.from(today) == month) today.dayOfMonth else 1
     var selectedDay by rememberSaveable(month) { mutableIntStateOf(defaultDay) }
-
-    val expenseByDay = remember(list) {
-        list.filter { it.isExpense }
-            .groupBy { Dates.toLocalDate(it.time).dayOfMonth }
-            .mapValues { entry -> entry.value.sumOf { it.amountCents } }
-    }
-    val incomeByDay = remember(list) {
-        list.filterNot { it.isExpense }
-            .groupBy { Dates.toLocalDate(it.time).dayOfMonth }
-            .mapValues { entry -> entry.value.sumOf { it.amountCents } }
-    }
-    val monthExpense = remember(list) { list.filter { it.isExpense }.sumOf { it.amountCents } }
-    val monthIncome = remember(list) { list.filterNot { it.isExpense }.sumOf { it.amountCents } }
-    val dayCount = remember(month) { Dates.dayCountForAverage(month) }
-    val avg = if (dayCount > 0) monthExpense / dayCount else 0L
-
-    val length = month.lengthOfMonth()
+    val summary = remember(list, month) { MonthTotals(month, list) }
+    val total = summary.total[metric]
+    val avg = total / Dates.dayCountForAverage(month)
     val lead = Dates.mondayIndex(month.atDay(1).dayOfWeek)
-    val cells: List<Int?> = List(lead) { null } + (1..length).toList()
-
-    val selectedItems = remember(list, selectedDay) {
-        list.filter { Dates.toLocalDate(it.time).dayOfMonth == selectedDay }
-    }
-    val selectedExpense = selectedItems.filter { it.isExpense }.sumOf { it.amountCents }
+    val selectedItems = list.filter { Dates.toLocalDate(it.time) == month.atDay(selectedDay) }
 
     LazyColumn(
         modifier = Modifier.weight(1f),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = listBottomPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            WhiteCard(padding = 12) {
-                SegmentedTabs(
-                    options = listOf("支出", "收入", "结余"),
-                    selected = metric,
-                    onSelect = { metric = it },
-                )
-                Spacer(Modifier.height(10.dp))
+            GlassCard(padding = 12) {
+                MetricTabs(metric, selectMetric)
+                Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Dates.weekTitles.forEach {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSub,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Text(it, color = TextSub, style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                cells.chunked(7).forEach { week ->
+                repeat((lead + month.lengthOfMonth() + 6) / 7) { row ->
                     Row(Modifier.fillMaxWidth()) {
-                        week.forEach { day ->
+                        repeat(7) { col ->
+                            val d = row * 7 + col - lead + 1
                             Box(Modifier.weight(1f)) {
-                                if (day == null) {
-                                    Spacer(Modifier.height(52.dp))
-                                } else {
-                                    DayCell(
-                                        day = day,
-                                        label = cellLabel(day, metric, expenseByDay, incomeByDay),
-                                        labelColor = TextMain,
-                                        metric = metric,
-                                        hasValue = cellHasValue(day, metric, expenseByDay, incomeByDay),
-                                        selected = day == selectedDay,
-                                        onClick = { selectedDay = day },
-                                    )
+                                if (d in 1..month.lengthOfMonth()) {
+                                    CalendarCell(d, metric, summary.days[d - 1], selectedDay == d,
+                                        month.atDay(d) == today) { selectedDay = d }
                                 }
                             }
                         }
-                        // 最后一行补空，保证高度一致
-                        repeat(7 - week.size) { Box(Modifier.weight(1f)) {} }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().background(metric.wash, RoundedCornerShape(16.dp)).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("月" + metric.label, color = TextSub, style = MaterialTheme.typography.bodySmall)
+                        AmountText(yuan(total), 18.sp, metric.accent)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("日均" + metric.label, color = TextSub, style = MaterialTheme.typography.bodySmall)
+                        AmountText(yuan(avg), 18.sp, TextMain)
                     }
                 }
             }
         }
-
         item {
-            WhiteCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "月支出：¥" + Money.centsToYuan(monthExpense),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ExpenseColor,
-                    )
-                    Spacer(Modifier.width(18.dp))
-                    Text(
-                        "日均支出：¥" + Money.centsToYuan(avg),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextMain,
-                    )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${month.monthValue}月${selectedDay}日账单", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold, color = TextMain)
+                    Text(metric.label + " " + yuan(summary.days[selectedDay - 1][metric]),
+                        style = MaterialTheme.typography.bodyMedium, color = metric.accent)
+                }
+                if (month.atDay(selectedDay) <= today) {
+                    PillButton("记一笔", { onAdd(month.atDay(selectedDay)) }, Accent, Color.White)
                 }
             }
         }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "${month.monthValue}月${selectedDay}日账单",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextMain,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "支出 ¥" + Money.centsToYuan(selectedExpense),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ExpenseColor,
-                )
-                Spacer(Modifier.weight(1f))
-                PillButton(
-                    text = "记一笔",
-                    onClick = onAdd,
-                    background = Mint,
-                    contentColor = Color.White,
-                )
-            }
-        }
-
         if (selectedItems.isEmpty()) {
             item {
                 Text(
@@ -575,7 +500,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.CalendarBody(
             }
         } else {
             item {
-                WhiteCard(padding = 0) {
+                GlassCard(padding = 0) {
                     selectedItems.forEachIndexed { index, item ->
                         BillRow(item = item, onClick = { onOpen(item) })
                         if (index != selectedItems.lastIndex) {
@@ -584,7 +509,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.CalendarBody(
                                     .fillMaxWidth()
                                     .padding(start = 64.dp)
                                     .height(1.dp)
-                                    .background(Color(0xFFF0F3F0))
+                                    .background(HairLine)
                             )
                         }
                     }
@@ -594,89 +519,36 @@ private fun androidx.compose.foundation.layout.ColumnScope.CalendarBody(
     }
 }
 
-private fun cellLabel(
-    day: Int,
-    metric: Int,
-    expenseByDay: Map<Int, Long>,
-    incomeByDay: Map<Int, Long>,
-): String {
-    val exp = expenseByDay[day] ?: 0L
-    val inc = incomeByDay[day] ?: 0L
-    return when (metric) {
-        1 -> if (inc > 0) Money.centsToYuanShort(inc) else ""
-        2 -> {
-            val bal = inc - exp
-            if (bal == 0L) "" else (if (bal < 0) "-" else "") + Money.centsToYuanShort(abs(bal))
-        }
-        else -> if (exp > 0) Money.centsToYuanShort(exp) else ""
-    }
-}
-
-/** 该天在当前 metric 下是否有数据（决定背景是否加深） */
-private fun cellHasValue(
-    day: Int,
-    metric: Int,
-    expenseByDay: Map<Int, Long>,
-    incomeByDay: Map<Int, Long>,
-): Boolean {
-    val exp = expenseByDay[day] ?: 0L
-    val inc = incomeByDay[day] ?: 0L
-    return when (metric) {
-        1 -> inc > 0
-        2 -> (inc - exp) != 0L
-        else -> exp > 0
-    }
-}
-
 @Composable
-private fun DayCell(
-    day: Int,
-    label: String,
-    labelColor: Color,
-    metric: Int,
-    hasValue: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun CalendarCell(
+    day: Int, metric: Metric, totals: Totals, selected: Boolean, today: Boolean, onClick: () -> Unit,
 ) {
-    // 背景色：
-    // - 支出栏（metric 0）：默认淡粉、有支出深粉
-    // - 收入栏（metric 1）/ 结余栏（metric 2）：默认淡绿、有数据深绿
-    // - 选中 -> 淡黄色（三栏统一）
-    val bg = when {
-        selected -> Color(0xFFFDF2C8)          // 选中：淡黄
-        metric == 0 -> if (hasValue) Color(0xFFF7D7D7) else Color(0xFFFBE9E9) // 支出：深粉/淡粉
-        else -> if (hasValue) Color(0xFFB9E3C6) else Color(0xFFE8F5EC)        // 收入/结余：深绿/淡绿
+    val value = totals[metric]
+    val populated = totals.has(metric)
+    val tone = if (value < 0L) Metric.Expense else metric
+    val bg by androidx.compose.animation.animateColorAsState(when {
+        selected -> metric.accent
+        populated -> tone.wash
+        else -> Color.Transparent
+    }, label = "日期底色")
+    val shape = RoundedCornerShape(13.dp)
+    val label = when {
+        !populated -> ""
+        abs(value) >= 1_000_000 -> java.math.BigDecimal.valueOf(value, 6)
+            .setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "万"
+        else -> Money.centsToYuanShort(value)
     }
-    Surface(
-        color = bg,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .padding(2.dp)
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+    Column(
+        Modifier.padding(1.dp).fillMaxWidth().height(49.dp)
+            .then(if (today && !selected) Modifier.border(1.dp, metric.accent.copy(0.55f), shape) else Modifier)
+            .clip(shape).background(bg).liquidClick(onClick).padding(horizontal = 1.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(
-            modifier = Modifier.padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                day.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold, // 日期始终粗体
-                color = TextMain,
-            )
-            if (label.isNotEmpty()) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMain, // 金额始终黑色（非粗体）
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                )
-            }
-        }
+        Text(day.toString(), fontSize = 14.sp, lineHeight = 18.sp,
+            fontWeight = if (selected || populated || today) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else if (populated || today) TextMain else TextSub)
+        if (populated) AmountText(label, 10.sp, if (selected) Color.White else tone.accent)
+        else Spacer(Modifier.height(12.dp))
     }
 }

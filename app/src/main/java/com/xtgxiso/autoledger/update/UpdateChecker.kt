@@ -7,7 +7,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** 云端发布信息，对应 GitHub 仓库根目录的 version.json */
+/** 云端发布信息，对应 Gitee 仓库根目录的 version.json */
 data class ReleaseInfo(
     val versionCode: Int,
     val versionName: String,
@@ -38,6 +38,7 @@ object UpdateChecker {
             conn = URL(VERSION_URL).openConnection() as HttpURLConnection
             conn.connectTimeout = 8_000
             conn.readTimeout = 8_000
+            conn.useCaches = false
             conn.requestMethod = "GET"
             // Gitee raw 会 302 跳转到 raw.giteeusercontent.com，必须显式跟随，否则读到的是跳转页 HTML
             conn.instanceFollowRedirects = true
@@ -55,8 +56,8 @@ object UpdateChecker {
     private fun parse(json: String): ReleaseInfo? = try {
         val o = JSONObject(json)
         ReleaseInfo(
-            versionCode = o.optInt("versionCode", 0),
-            versionName = o.optString("versionName", ""),
+            versionCode = o.getInt("versionCode").also { require(it > 0) },
+            versionName = o.getString("versionName").also { require(it.isNotBlank()) },
             downloadUrl = o.optString("downloadUrl", ""),
             note = o.optString("note", ""),
         )
